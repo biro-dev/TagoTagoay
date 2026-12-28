@@ -5,3 +5,8 @@ out
 .env*.local
 *.tsbuildinfo
 next-env.d.ts
+android/local.properties
+android/.gradle
+android/build
+android/app/build
+*.apk

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">TagoTagoay</string>
+    <string name="title_activity_main">TagoTagoay</string>
+    <string name="package_name">com.birodev.tagotagoay</string>
+    <string name="custom_url_scheme">com.birodev.tagotagoay</string>
+</resources>
