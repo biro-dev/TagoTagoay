@@ -100,10 +100,30 @@ function refreshRoomClock(room: Room, now: number): void {
   }
 }
 
+const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_PHOTO_DATA_URL_LEN = 700_000;
+
+function isValidImageDataUrl(url: string): boolean {
+  return (
+    url.length <= MAX_PHOTO_DATA_URL_LEN &&
+    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url)
+  );
+}
+
+function pruneOldRooms(now: number): void {
+  for (const [code, room] of rooms.entries()) {
+    if (now - room.createdAt > ROOM_TTL_MS) {
+      rooms.delete(code);
+    }
+  }
+}
+
 export function createRoom(
   hostName: string,
   customSettings?: Partial<RoomSettings>
 ): { room: Room; player: Player } {
+  const now = Date.now();
+  pruneOldRooms(now);
   let code = randomCode(5);
   while (rooms.has(code)) {
     code = randomCode(5);
@@ -189,30 +209,35 @@ export function startGame(
   }
 
   if (settingsOverride) {
+    const safeNum = (val: unknown, fallback: number, min: number, max: number) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+    };
     room.settings = {
       ...room.settings,
-      headStartSeconds: Math.max(
+      headStartSeconds: safeNum(
+        settingsOverride.headStartSeconds,
+        room.settings.headStartSeconds,
         5,
-        Math.min(900, settingsOverride.headStartSeconds ?? room.settings.headStartSeconds)
+        900
       ),
-      shrinkIntervalSeconds: Math.max(
+      shrinkIntervalSeconds: safeNum(
+        settingsOverride.shrinkIntervalSeconds,
+        room.settings.shrinkIntervalSeconds,
         30,
-        Math.min(
-          900,
-          settingsOverride.shrinkIntervalSeconds ?? room.settings.shrinkIntervalSeconds
-        )
+        900
       ),
-      initialZoneRadiusMeters: Math.max(
+      initialZoneRadiusMeters: safeNum(
+        settingsOverride.initialZoneRadiusMeters,
+        room.settings.initialZoneRadiusMeters,
         80,
-        Math.min(
-          2000,
-          settingsOverride.initialZoneRadiusMeters ??
-            room.settings.initialZoneRadiusMeters
-        )
+        2000
       ),
-      tagRadiusMeters: Math.max(
+      tagRadiusMeters: safeNum(
+        settingsOverride.tagRadiusMeters,
+        room.settings.tagRadiusMeters,
         10,
-        Math.min(100, settingsOverride.tagRadiusMeters ?? room.settings.tagRadiusMeters)
+        100
       ),
     };
   }
@@ -329,11 +354,15 @@ export function submitTag(params: {
   if (!params.photoDataUrl) {
     return { error: "Live camera photo is required to tag." };
   }
+  if (!isValidImageDataUrl(params.photoDataUrl)) {
+    return { error: "Invalid or oversized photo. Retake with live camera." };
+  }
 
   const prox = verifyProximity(
     hunter.lastLocation,
     target.lastLocation,
-    room.settings.tagRadiusMeters
+    room.settings.tagRadiusMeters,
+    now
   );
 
   // Block clearly out-of-range tags when both GPS readings exist

@@ -40,7 +40,9 @@ export default function RoomPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [gpsStatus, setGpsStatus] = useState<string>("GPS standby");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const savedId = localStorage.getItem(`tagotagoay_player_${code}`);
@@ -56,7 +58,8 @@ export default function RoomPage() {
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 4000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
   }, []);
 
   const fetchRoom = useCallback(async () => {
@@ -70,6 +73,9 @@ export default function RoomPage() {
       const data = await res.json();
       if (data.room) {
         setRoom(data.room);
+        if (typeof data.room.serverNow === "number") {
+          setClockOffsetMs(data.room.serverNow - Date.now());
+        }
         setError(null);
       }
     } catch {
@@ -175,10 +181,10 @@ export default function RoomPage() {
         playerId,
         hostLocation,
         settings: {
-          headStartSeconds: headStartMin * 60,
-          shrinkIntervalSeconds: shrinkMin * 60,
-          initialZoneRadiusMeters: zoneRadius,
-          tagRadiusMeters: tagRadius,
+          headStartSeconds: Math.max(1, headStartMin || 5) * 60,
+          shrinkIntervalSeconds: Math.max(1, shrinkMin || 5) * 60,
+          initialZoneRadiusMeters: Math.max(80, zoneRadius || 300),
+          tagRadiusMeters: Math.max(10, tagRadius || 25),
         },
       }),
     });
@@ -219,7 +225,12 @@ export default function RoomPage() {
 
   async function handleSubmitTag(e: React.FormEvent) {
     e.preventDefault();
-    if (!playerId || !targetId) {
+    const resolvedTargetId =
+      room?.players.some((p) => p.id === targetId && p.role === "HIDER")
+        ? targetId
+        : room?.players.find((p) => p.role === "HIDER")?.id ?? "";
+
+    if (!playerId || !resolvedTargetId) {
       showToast("Pick a hider first.");
       return;
     }
@@ -261,7 +272,7 @@ export default function RoomPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           hunterId: playerId,
-          targetId,
+          targetId: resolvedTargetId,
           photoDataUrl: tagMode === "photo" ? photoDataUrl : "",
           hunterLocation,
           backupPin: tagMode === "pin" ? backupPin.trim() : undefined,
@@ -387,12 +398,18 @@ export default function RoomPage() {
   const me = room.me;
   const hiders = room.players.filter((p) => p.role === "HIDER");
   const hunters = room.players.filter((p) => p.role === "HUNTER");
+  const syncedNow = nowMs + clockOffsetMs;
   const headStartRemaining = room.huntStartsAt
-    ? Math.max(0, Math.ceil((room.huntStartsAt - nowMs) / 1000))
+    ? Math.max(0, Math.ceil((room.huntStartsAt - syncedNow) / 1000))
     : 0;
   const autoConfirmRemaining = room.pendingTagForMe
-    ? Math.max(0, Math.ceil((room.pendingTagForMe.expiresAt - nowMs) / 1000))
+    ? Math.max(0, Math.ceil((room.pendingTagForMe.expiresAt - syncedNow) / 1000))
     : 0;
+
+  // Keep selected tag target valid if another hunter catches them
+  const activeTargetId = hiders.some((h) => h.id === targetId)
+    ? targetId
+    : hiders[0]?.id ?? "";
 
   const isInMatch = room.phase === "HEAD_START" || room.phase === "ACTIVE";
   const isHunterScreen = isInMatch && me.role === "HUNTER";
@@ -831,7 +848,7 @@ export default function RoomPage() {
                   Caught player
                 </label>
                 <select
-                  value={targetId}
+                  value={activeTargetId}
                   onChange={(e) => setTargetId(e.target.value)}
                   className="mt-1 w-full border-b-2 border-[#0D0D0D] bg-transparent py-2.5 text-base font-semibold text-[#0D0D0D] outline-none focus:border-[#E11D1D]"
                 >

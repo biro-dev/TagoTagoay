@@ -36,20 +36,35 @@ export interface ProximityCheck {
   reason: string;
 }
 
+const MAX_GPS_AGE_MS = 45_000;
+
 /**
  * Privacy-first server-side proximity verification.
- * Checks hunter vs hider distance against tagRadius + capped GPS accuracy buffer.
+ * Checks hunter vs hider distance against tagRadius + capped GPS accuracy buffer,
+ * and rejects stale GPS fixes older than 45 seconds.
  */
 export function verifyProximity(
   hunterLoc: GeoPoint | undefined,
   hiderLoc: GeoPoint | undefined,
-  tagRadiusMeters: number
+  tagRadiusMeters: number,
+  now: number = Date.now()
 ): ProximityCheck {
   if (!hunterLoc || !hiderLoc) {
     return {
       verified: false,
       allowedMeters: tagRadiusMeters,
       reason: "GPS unavailable on one or both devices — use Hider confirm or PIN.",
+    };
+  }
+
+  if (
+    now - hunterLoc.updatedAt > MAX_GPS_AGE_MS ||
+    now - hiderLoc.updatedAt > MAX_GPS_AGE_MS
+  ) {
+    return {
+      verified: false,
+      allowedMeters: tagRadiusMeters,
+      reason: "GPS fix is stale (>45s old) — use Hider confirm or 4-digit PIN.",
     };
   }
 
