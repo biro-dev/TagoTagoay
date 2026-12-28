@@ -2,15 +2,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Camera,
-  MapPin,
-  Radar,
-  ShieldCheck,
-  Users,
-  ArrowRight,
-  Crosshair,
-} from "lucide-react";
 
 export default function HomePage() {
   const router = useRouter();
@@ -26,7 +17,7 @@ export default function HomePage() {
 
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setError("Enter your name first.");
+      setError("Enter your name to continue.");
       return;
     }
 
@@ -50,7 +41,7 @@ export default function HomePage() {
       } else {
         const code = roomCode.trim().toUpperCase();
         if (!code) {
-          throw new Error("Enter the room code.");
+          throw new Error("Enter the 5-letter room code.");
         }
         const res = await fetch(`/api/rooms/${code}/join`, {
           method: "POST",
@@ -68,82 +59,133 @@ export default function HomePage() {
         router.push(`/room/${data.room.code}`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setError(err instanceof Error ? err.message : "Connection failed. Try again.");
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-between px-5 py-8">
-      <div>
-        {/* Brand Header */}
-        <div className="mb-8 flex flex-col items-center text-center">
-          <div className="relative mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-emerald-400/30 bg-emerald-500/10">
-            <div className="animate-pulse-ring absolute inset-0 rounded-2xl border border-emerald-400/40" />
-            <Crosshair className="h-8 w-8 text-emerald-400" />
-          </div>
-          <h1 className="text-4xl font-black tracking-tight text-white">
-            Tago<span className="text-emerald-400">Tagoay</span>
-          </h1>
-          <p className="mt-2 text-sm text-[#8ea59e]">
-            Real-world Hide &amp; Seek Infection. Open in Chrome, share the
-            code, and play anywhere—no install needed.
-          </p>
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col bg-[#FFFFFF]">
+      {/* Upper Signal Red Field */}
+      <section className="relative flex flex-1 flex-col justify-between overflow-hidden bg-[#E11D1D] px-6 pt-8 pb-10 text-white">
+        {/* Minimal off-center field-zone rings */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 260 260"
+          className="pointer-events-none absolute -top-12 -right-16 h-64 w-64 text-white"
+          fill="none"
+        >
+          <circle
+            cx="130"
+            cy="130"
+            r="118"
+            stroke="currentColor"
+            strokeOpacity="0.18"
+            strokeWidth="1"
+          />
+          <circle
+            cx="130"
+            cy="130"
+            r="84"
+            stroke="currentColor"
+            strokeOpacity="0.28"
+            strokeWidth="1"
+            className="beacon-ring"
+          />
+          <circle
+            cx="130"
+            cy="130"
+            r="48"
+            stroke="currentColor"
+            strokeOpacity="0.45"
+            strokeWidth="1.25"
+          />
+          <circle cx="130" cy="130" r="5" fill="currentColor" />
+        </svg>
+
+        <div className="relative z-10 flex items-center justify-between text-xs font-medium text-white/80">
+          <span>Browser hide &amp; seek</span>
+          <span className="font-mono-num">v1.0</span>
         </div>
 
-        {/* Mode Switch */}
-        <div className="mb-4 grid grid-cols-2 rounded-2xl border border-[#223530] bg-[#0f1715] p-1">
+        <div className="relative z-10 mt-14">
+          <h1 className="text-[3.5rem] leading-[0.88] font-bold tracking-[-0.05em] text-white">
+            Tago
+            <br />
+            Tagoay
+          </h1>
+          <p className="mt-5 max-w-[26ch] text-base leading-snug font-normal text-white/90">
+            One hunter. Five minutes to hide. Snap a live photo to turn the rest.
+          </p>
+        </div>
+      </section>
+
+      {/* Lower Stark White Action Plane */}
+      <section className="flex flex-col bg-[#FFFFFF] px-6 pt-7 pb-8 text-[#0D0D0D]">
+        {/* Architectural underline tabs */}
+        <div
+          role="tablist"
+          aria-label="Room mode"
+          className="mb-7 flex gap-7 border-b border-[#E5E5E5]"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "create"}
             onClick={() => {
               setMode("create");
               setError(null);
             }}
-            className={`rounded-xl py-2.5 text-sm font-semibold transition ${
+            className={`relative pb-3 text-sm font-semibold transition-colors ${
               mode === "create"
-                ? "bg-emerald-500 text-[#070b0a]"
-                : "text-[#8ea59e] hover:text-white"
+                ? "text-[#0D0D0D]"
+                : "text-[#737373] hover:text-[#0D0D0D]"
             }`}
           >
-            Create Room
+            New room
+            {mode === "create" && (
+              <span className="absolute right-0 bottom-[-1px] left-0 h-[2px] bg-[#E11D1D]" />
+            )}
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "join"}
             onClick={() => {
               setMode("join");
               setError(null);
             }}
-            className={`rounded-xl py-2.5 text-sm font-semibold transition ${
+            className={`relative pb-3 text-sm font-semibold transition-colors ${
               mode === "join"
-                ? "bg-emerald-500 text-[#070b0a]"
-                : "text-[#8ea59e] hover:text-white"
+                ? "text-[#0D0D0D]"
+                : "text-[#737373] hover:text-[#0D0D0D]"
             }`}
           >
-            Join Room
+            Join with code
+            {mode === "join" && (
+              <span className="absolute right-0 bottom-[-1px] left-0 h-[2px] bg-[#E11D1D]" />
+            )}
           </button>
         </div>
 
-        {/* Form Card */}
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-4 rounded-3xl border border-[#223530] bg-[#0f1715] p-5"
-        >
+        <form onSubmit={handleSubmit} className="space-y-6">
           <div>
             <label
               htmlFor="playerName"
-              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#8ea59e]"
+              className="block text-xs font-medium text-[#737373]"
             >
-              Your Name
+              Your name
             </label>
             <input
               id="playerName"
               type="text"
               maxLength={20}
-              placeholder="e.g. Alex"
+              autoComplete="nickname"
+              placeholder="Alex"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-xl border border-[#223530] bg-[#070b0a] px-4 py-3 text-base text-white placeholder-[#51665f] outline-none focus:border-emerald-400"
+              className="mt-1 w-full border-b-2 border-[#0D0D0D] bg-transparent py-2.5 text-xl font-semibold tracking-tight text-[#0D0D0D] placeholder-[#BDBDBD] outline-none focus:border-[#E11D1D]"
             />
           </div>
 
@@ -151,9 +193,9 @@ export default function HomePage() {
             <div>
               <label
                 htmlFor="roomCode"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#8ea59e]"
+                className="block text-xs font-medium text-[#737373]"
               >
-                Room Code
+                Room code
               </label>
               <input
                 id="roomCode"
@@ -162,13 +204,16 @@ export default function HomePage() {
                 placeholder="ABC12"
                 value={roomCode}
                 onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-                className="w-full rounded-xl border border-[#223530] bg-[#070b0a] px-4 py-3 font-mono text-lg font-bold tracking-widest text-white uppercase placeholder-[#51665f] outline-none focus:border-emerald-400"
+                className="font-mono-num mt-1 w-full border-b-2 border-[#0D0D0D] bg-transparent py-2.5 text-2xl font-bold tracking-[0.22em] text-[#0D0D0D] uppercase placeholder-[#BDBDBD] outline-none focus:border-[#E11D1D]"
               />
             </div>
           )}
 
           {error && (
-            <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+            <p
+              role="alert"
+              className="border-l-2 border-[#E11D1D] pl-3 text-xs font-medium text-[#E11D1D]"
+            >
               {error}
             </p>
           )}
@@ -176,54 +221,32 @@ export default function HomePage() {
           <button
             type="submit"
             disabled={loading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3.5 text-sm font-bold text-[#070b0a] transition hover:bg-emerald-400 disabled:opacity-60"
+            className="w-full bg-[#0D0D0D] py-4 text-sm font-semibold tracking-tight text-white transition-colors hover:bg-[#E11D1D] active:bg-[#B51212] disabled:opacity-40"
           >
             {loading
-              ? "Please wait..."
+              ? "Opening room..."
               : mode === "create"
-              ? "Create New Room"
-              : "Join Match"}
-            <ArrowRight className="h-4 w-4" />
+              ? "Create room"
+              : "Join room"}
           </button>
         </form>
 
-        {/* Feature Highlights */}
-        <div className="mt-6 grid grid-cols-2 gap-3">
-          <div className="rounded-2xl border border-[#223530] bg-[#0f1715]/80 p-3.5">
-            <Camera className="mb-1.5 h-5 w-5 text-emerald-400" />
-            <p className="text-xs font-bold text-white">Live Snap &amp; Tag</p>
-            <p className="mt-0.5 text-[11px] text-[#8ea59e]">
-              Hunters snap a live photo; caught players join the hunt.
-            </p>
+        {/* Quiet hairline rules — no icon cards */}
+        <dl className="mt-8 grid grid-cols-3 border-t border-[#E5E5E5] pt-4 text-xs">
+          <div>
+            <dt className="text-[#737373]">Verify</dt>
+            <dd className="mt-0.5 font-semibold text-[#0D0D0D]">Photo + GPS</dd>
           </div>
-          <div className="rounded-2xl border border-[#223530] bg-[#0f1715]/80 p-3.5">
-            <MapPin className="mb-1.5 h-5 w-5 text-emerald-400" />
-            <p className="text-xs font-bold text-white">GPS Proximity</p>
-            <p className="mt-0.5 text-[11px] text-[#8ea59e]">
-              Server verifies distance privately—no map stalking.
-            </p>
+          <div>
+            <dt className="text-[#737373]">Zone</dt>
+            <dd className="mt-0.5 font-semibold text-[#0D0D0D]">Shrinking</dd>
           </div>
-          <div className="rounded-2xl border border-[#223530] bg-[#0f1715]/80 p-3.5">
-            <Radar className="mb-1.5 h-5 w-5 text-amber-400" />
-            <p className="text-xs font-bold text-white">Shrinking Zone</p>
-            <p className="mt-0.5 text-[11px] text-[#8ea59e]">
-              Play area tightens every few minutes to force chases.
-            </p>
+          <div>
+            <dt className="text-[#737373]">Fallback</dt>
+            <dd className="mt-0.5 font-semibold text-[#0D0D0D]">4-digit PIN</dd>
           </div>
-          <div className="rounded-2xl border border-[#223530] bg-[#0f1715]/80 p-3.5">
-            <ShieldCheck className="mb-1.5 h-5 w-5 text-emerald-400" />
-            <p className="text-xs font-bold text-white">4-Digit Backup PIN</p>
-            <p className="mt-0.5 text-[11px] text-[#8ea59e]">
-              Zero-dispute tag verification indoors or in malls.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <footer className="mt-8 flex items-center justify-center gap-1.5 text-[11px] text-[#6d857d]">
-        <Users className="h-3.5 w-3.5" />
-        Works over Wi-Fi or cellular data • No app install required
-      </footer>
+        </dl>
+      </section>
     </main>
   );
 }

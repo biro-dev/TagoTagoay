@@ -2,21 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import {
-  Camera,
-  Check,
-  Copy,
-  Crosshair,
-  EyeOff,
-  KeyRound,
-  MapPin,
-  Radar,
-  RefreshCw,
-  ShieldAlert,
-  Trophy,
-  Users,
-  X,
-} from "lucide-react";
+import { Camera, Check, Copy, X } from "lucide-react";
 import type { PublicRoomSnapshot } from "@/lib/types";
 
 function formatMMSS(totalSeconds: number): string {
@@ -37,17 +23,14 @@ export default function RoomPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Join prompt if arriving directly via link
   const [joinName, setJoinName] = useState("");
   const [joining, setJoining] = useState(false);
 
-  // Host settings
   const [headStartMin, setHeadStartMin] = useState(5);
   const [shrinkMin, setShrinkMin] = useState(5);
   const [zoneRadius, setZoneRadius] = useState(300);
   const [tagRadius, setTagRadius] = useState(25);
 
-  // Tag modal state
   const [showTagModal, setShowTagModal] = useState(false);
   const [targetId, setTargetId] = useState("");
   const [photoDataUrl, setPhotoDataUrl] = useState("");
@@ -56,9 +39,8 @@ export default function RoomPage() {
   const [submittingTag, setSubmittingTag] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Clock tick for smooth countdowns
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [gpsStatus, setGpsStatus] = useState<string>("Waiting for GPS");
+  const [gpsStatus, setGpsStatus] = useState<string>("GPS standby");
 
   useEffect(() => {
     const savedId = localStorage.getItem(`tagotagoay_player_${code}`);
@@ -82,7 +64,7 @@ export default function RoomPage() {
       const qs = playerId ? `?playerId=${encodeURIComponent(playerId)}` : "";
       const res = await fetch(`/api/rooms/${code}${qs}`, { cache: "no-store" });
       if (res.status === 404) {
-        setError("Room not found. It may have expired.");
+        setError("Room not found. Start a new room to play.");
         return;
       }
       const data = await res.json();
@@ -91,7 +73,7 @@ export default function RoomPage() {
         setError(null);
       }
     } catch {
-      // Keep last known state on transient mobile drops
+      // Keep last known state on brief network drop
     }
   }, [code, playerId]);
 
@@ -101,21 +83,18 @@ export default function RoomPage() {
     return () => clearInterval(interval);
   }, [fetchRoom]);
 
-  // Periodic GPS heartbeat while in HEAD_START or ACTIVE
   useEffect(() => {
     if (!playerId || !room) return;
     if (room.phase !== "HEAD_START" && room.phase !== "ACTIVE") return;
     if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGpsStatus("GPS unavailable on this device");
+      setGpsStatus("No GPS");
       return;
     }
 
     const sendPosition = () => {
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
-          setGpsStatus(
-            `GPS active (±${Math.round(pos.coords.accuracy)}m)`
-          );
+          setGpsStatus(`GPS ±${Math.round(pos.coords.accuracy)}m`);
           try {
             await fetch(`/api/rooms/${code}/location`, {
               method: "POST",
@@ -128,10 +107,10 @@ export default function RoomPage() {
               }),
             });
           } catch {
-            // ignore transient failure
+            // ignore transient drop
           }
         },
-        () => setGpsStatus("Location permission denied"),
+        () => setGpsStatus("GPS blocked"),
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 }
       );
     };
@@ -168,10 +147,10 @@ export default function RoomPage() {
     try {
       await navigator.clipboard.writeText(window.location.href);
       setCopied(true);
-      showToast("Room link copied!");
+      showToast("Invite link copied.");
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      showToast(`Share code: ${code}`);
+      showToast(`Room code: ${code}`);
     }
   }
 
@@ -205,17 +184,16 @@ export default function RoomPage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      showToast(data.error || "Could not start game.");
+      showToast(data.error || "Could not start match.");
       return;
     }
     setRoom(data.room);
-    showToast("Match started! Roles assigned.");
+    showToast("Match started.");
   }
 
   function handlePhotoSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    // Compress slightly so mobile uploads are instant
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
@@ -242,15 +220,15 @@ export default function RoomPage() {
   async function handleSubmitTag(e: React.FormEvent) {
     e.preventDefault();
     if (!playerId || !targetId) {
-      showToast("Pick a player to tag.");
+      showToast("Pick a hider first.");
       return;
     }
     if (tagMode === "photo" && !photoDataUrl) {
-      showToast("Take a live camera photo first.");
+      showToast("Take a live photo first.");
       return;
     }
     if (tagMode === "pin" && backupPin.trim().length !== 4) {
-      showToast("Enter the player's 4-digit PIN.");
+      showToast("Enter the 4-digit PIN.");
       return;
     }
 
@@ -291,12 +269,12 @@ export default function RoomPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || "Tag failed.");
+        showToast(data.error || "Tag rejected.");
         return;
       }
 
       if (data.room) setRoom(data.room);
-      showToast(data.message || "Tag submitted!");
+      showToast(data.message || "Tag sent.");
       setShowTagModal(false);
       setPhotoDataUrl("");
       setBackupPin("");
@@ -318,26 +296,31 @@ export default function RoomPage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      showToast(data.error || "Could not respond.");
+      showToast(data.error || "Action failed.");
       return;
     }
     setRoom(data.room);
     showToast(
       decision === "CONFIRM"
-        ? "You joined the Hunters! Start chasing!"
+        ? "Catch confirmed. You are now hunting."
         : "Tag disputed."
     );
   }
 
   if (error && !room) {
     return (
-      <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center px-5 text-center">
-        <p className="mb-4 text-sm text-red-300">{error}</p>
+      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-between bg-[#FFFFFF] px-6 py-10">
+        <div>
+          <p className="font-mono-num text-xs text-[#737373]">Room {code}</p>
+          <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#0D0D0D]">
+            {error}
+          </h1>
+        </div>
         <button
           onClick={() => router.push("/")}
-          className="rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-[#070b0a]"
+          className="w-full bg-[#E11D1D] py-4 text-sm font-semibold text-white hover:bg-[#B51212]"
         >
-          Back to Home
+          Back to start
         </button>
       </main>
     );
@@ -345,46 +328,58 @@ export default function RoomPage() {
 
   if (!room) {
     return (
-      <main className="mx-auto flex min-h-dvh max-w-md items-center justify-center px-5 text-sm text-[#8ea59e]">
-        Loading room {code}...
+      <main className="mx-auto flex min-h-dvh max-w-md items-center justify-center bg-[#FFFFFF] px-6 text-sm text-[#737373]">
+        Loading room <span className="font-mono-num ml-1.5 font-semibold text-[#0D0D0D]">{code}</span>
       </main>
     );
   }
 
-  // If opened via invite link without joining yet
+  // Invite landing when visiting /room/[code] directly
   if (!room.me) {
     return (
-      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-5 py-8">
-        <div className="rounded-3xl border border-[#223530] bg-[#0f1715] p-6">
-          <p className="text-xs font-semibold uppercase tracking-widest text-emerald-400">
-            Join TagoTagoay Room
-          </p>
-          <h1 className="mt-1 font-mono text-3xl font-black tracking-widest text-white">
+      <main className="mx-auto flex min-h-dvh max-w-md flex-col bg-[#FFFFFF]">
+        <section className="bg-[#E11D1D] px-6 pt-10 pb-9 text-white">
+          <p className="text-xs font-medium text-white/80">Room invite</p>
+          <h1 className="font-mono-num mt-1 text-5xl font-bold tracking-[0.14em]">
             {room.code}
           </h1>
-          <p className="mt-2 text-sm text-[#8ea59e]">
-            {room.players.length} player{room.players.length === 1 ? "" : "s"}{" "}
-            in lobby. Enter your name to jump in.
+          <p className="mt-3 text-sm text-white/90">
+            {room.players.length}{" "}
+            {room.players.length === 1 ? "player" : "players"} waiting in lobby.
           </p>
-          <form onSubmit={handleJoinViaLink} className="mt-5 space-y-3">
+        </section>
+
+        <form onSubmit={handleJoinViaLink} className="space-y-6 px-6 py-8">
+          <div>
+            <label
+              htmlFor="joinName"
+              className="block text-xs font-medium text-[#737373]"
+            >
+              Your name
+            </label>
             <input
+              id="joinName"
               type="text"
               maxLength={20}
-              placeholder="Your Name"
+              placeholder="Sam"
               value={joinName}
               onChange={(e) => setJoinName(e.target.value)}
-              className="w-full rounded-xl border border-[#223530] bg-[#070b0a] px-4 py-3 text-white outline-none focus:border-emerald-400"
+              className="mt-1 w-full border-b-2 border-[#0D0D0D] bg-transparent py-2.5 text-xl font-semibold text-[#0D0D0D] placeholder-[#BDBDBD] outline-none focus:border-[#E11D1D]"
             />
-            {error && <p className="text-xs text-red-300">{error}</p>}
-            <button
-              type="submit"
-              disabled={joining}
-              className="w-full rounded-xl bg-emerald-500 py-3 text-sm font-bold text-[#070b0a] hover:bg-emerald-400"
-            >
-              {joining ? "Joining..." : "Join Room"}
-            </button>
-          </form>
-        </div>
+          </div>
+          {error && (
+            <p className="border-l-2 border-[#E11D1D] pl-3 text-xs font-medium text-[#E11D1D]">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={joining}
+            className="w-full bg-[#0D0D0D] py-4 text-sm font-semibold text-white hover:bg-[#E11D1D] disabled:opacity-40"
+          >
+            {joining ? "Joining..." : "Join room"}
+          </button>
+        </form>
       </main>
     );
   }
@@ -399,320 +394,321 @@ export default function RoomPage() {
     ? Math.max(0, Math.ceil((room.pendingTagForMe.expiresAt - nowMs) / 1000))
     : 0;
 
-  return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col px-4 py-5 pb-28">
-      {/* Top Bar */}
-      <header className="mb-4 flex items-center justify-between">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-widest text-[#8ea59e]">
-            Room Code
-          </p>
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-2xl font-black tracking-widest text-white">
-              {room.code}
-            </span>
-            <button
-              onClick={handleCopyLink}
-              className="flex items-center gap-1 rounded-lg border border-[#223530] bg-[#0f1715] px-2.5 py-1 text-xs font-medium text-[#8ea59e] hover:text-white"
-            >
-              {copied ? (
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              {copied ? "Copied" : "Invite"}
-            </button>
-          </div>
-        </div>
-        <div className="text-right">
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
-              room.phase === "LOBBY"
-                ? "bg-white/10 text-white"
-                : me.role === "HUNTER"
-                ? "bg-red-500/20 text-red-300"
-                : "bg-emerald-500/20 text-emerald-300"
-            }`}
-          >
-            {room.phase === "LOBBY" ? (
-              <>
-                <Users className="h-3.5 w-3.5" /> Lobby
-              </>
-            ) : me.role === "HUNTER" ? (
-              <>
-                <Crosshair className="h-3.5 w-3.5" /> HUNTER
-              </>
-            ) : (
-              <>
-                <EyeOff className="h-3.5 w-3.5" /> HIDER
-              </>
-            )}
-          </span>
-          <p className="mt-1 text-[10px] text-[#6d857d]">{gpsStatus}</p>
-        </div>
-      </header>
+  const isInMatch = room.phase === "HEAD_START" || room.phase === "ACTIVE";
+  const isHunterScreen = isInMatch && me.role === "HUNTER";
+  const isHiderScreen = isInMatch && me.role === "HIDER";
 
-      {/* Toast */}
+  // Full-bleed screen theme by state
+  const shellBg = isHunterScreen
+    ? "bg-[#E11D1D] text-white"
+    : isHiderScreen
+    ? "bg-[#0D0D0D] text-white"
+    : "bg-[#FFFFFF] text-[#0D0D0D]";
+
+  const zoneProgressPct = Math.max(
+    10,
+    Math.min(
+      100,
+      Math.round(
+        (room.currentZoneRadiusMeters /
+          Math.max(1, room.settings.initialZoneRadiusMeters)) *
+          100
+      )
+    )
+  );
+
+  return (
+    <main className={`mx-auto flex min-h-dvh max-w-md flex-col pb-24 ${shellBg}`}>
+      {/* Toast notification */}
       {toast && (
-        <div className="fixed top-4 left-1/2 z-50 w-[90%] max-w-sm -translate-x-1/2 rounded-2xl border border-emerald-400/30 bg-[#13221d] px-4 py-3 text-center text-xs font-semibold text-white shadow-xl">
+        <div
+          role="status"
+          className="fixed top-4 left-1/2 z-50 w-[90%] max-w-sm -translate-x-1/2 bg-[#0D0D0D] px-4 py-3 text-center text-xs font-semibold text-white ring-1 ring-white/20"
+        >
           {toast}
         </div>
       )}
 
       {/* LOBBY PHASE */}
       {room.phase === "LOBBY" && (
-        <div className="space-y-4">
-          <section className="rounded-3xl border border-[#223530] bg-[#0f1715] p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-white">
+        <>
+          <header className="bg-[#E11D1D] px-6 pt-7 pb-8 text-white">
+            <div className="flex items-center justify-between text-xs text-white/80">
+              <span>Lobby</span>
+              <span className="font-mono-num">{gpsStatus}</span>
+            </div>
+            <div className="mt-4 flex items-end justify-between gap-4">
+              <div>
+                <p className="text-xs text-white/80">Room code</p>
+                <h1 className="font-mono-num text-5xl leading-none font-bold tracking-[0.12em]">
+                  {room.code}
+                </h1>
+              </div>
+              <button
+                onClick={handleCopyLink}
+                className="flex items-center gap-1.5 border border-white/50 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-white hover:text-[#E11D1D]"
+              >
+                {copied ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                {copied ? "Copied" : "Copy link"}
+              </button>
+            </div>
+          </header>
+
+          <div className="flex-1 px-6 py-7">
+            <div className="flex items-baseline justify-between border-b border-[#0D0D0D] pb-2">
+              <h2 className="text-sm font-bold text-[#0D0D0D]">
                 Players ({room.players.length})
               </h2>
-              <span className="text-xs text-[#8ea59e]">Min 2 to start</span>
+              <span className="text-xs text-[#737373]">Minimum 2</span>
             </div>
-            <ul className="space-y-2">
-              {room.players.map((p) => (
+
+            <ul className="divide-y divide-[#E5E5E5]">
+              {room.players.map((p, idx) => (
                 <li
                   key={p.id}
-                  className="flex items-center justify-between rounded-xl border border-[#223530] bg-[#070b0a] px-3.5 py-2.5"
+                  className="flex items-center justify-between py-3.5 text-sm"
                 >
-                  <span className="text-sm font-semibold text-white">
-                    {p.name}{" "}
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono-num text-xs text-[#737373]">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    <span className="font-semibold text-[#0D0D0D]">
+                      {p.name}
+                    </span>
                     {p.id === me.id && (
-                      <span className="text-xs font-normal text-emerald-400">
-                        (you)
-                      </span>
+                      <span className="text-xs text-[#E11D1D]">you</span>
                     )}
-                  </span>
+                  </div>
                   {p.isHost && (
-                    <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300">
+                    <span className="text-xs font-semibold text-[#737373]">
                       Host
                     </span>
                   )}
                 </li>
               ))}
             </ul>
-          </section>
 
-          {me.isHost ? (
-            <section className="space-y-3 rounded-3xl border border-[#223530] bg-[#0f1715] p-5">
-              <h2 className="text-sm font-bold text-white">Match Settings</h2>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <label className="space-y-1 text-[#8ea59e]">
-                  <span>Head Start (min)</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={15}
-                    value={headStartMin}
-                    onChange={(e) => setHeadStartMin(Number(e.target.value))}
-                    className="w-full rounded-lg border border-[#223530] bg-[#070b0a] px-3 py-2 text-white"
-                  />
-                </label>
-                <label className="space-y-1 text-[#8ea59e]">
-                  <span>Shrink Every (min)</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={15}
-                    value={shrinkMin}
-                    onChange={(e) => setShrinkMin(Number(e.target.value))}
-                    className="w-full rounded-lg border border-[#223530] bg-[#070b0a] px-3 py-2 text-white"
-                  />
-                </label>
-                <label className="space-y-1 text-[#8ea59e]">
-                  <span>Play Zone (m)</span>
-                  <input
-                    type="number"
-                    min={80}
-                    max={1500}
-                    step={20}
-                    value={zoneRadius}
-                    onChange={(e) => setZoneRadius(Number(e.target.value))}
-                    className="w-full rounded-lg border border-[#223530] bg-[#070b0a] px-3 py-2 text-white"
-                  />
-                </label>
-                <label className="space-y-1 text-[#8ea59e]">
-                  <span>Tag Radius (m)</span>
-                  <input
-                    type="number"
-                    min={10}
-                    max={100}
-                    step={5}
-                    value={tagRadius}
-                    onChange={(e) => setTagRadius(Number(e.target.value))}
-                    className="w-full rounded-lg border border-[#223530] bg-[#070b0a] px-3 py-2 text-white"
-                  />
-                </label>
-              </div>
-              <button
-                onClick={handleStartGame}
-                disabled={room.players.length < 2}
-                className="mt-2 w-full rounded-xl bg-emerald-500 py-3.5 text-sm font-bold text-[#070b0a] transition hover:bg-emerald-400 disabled:opacity-40"
-              >
-                {room.players.length < 2
-                  ? "Waiting for more players..."
-                  : "Start Match (Pick Random Hunter)"}
-              </button>
-            </section>
-          ) : (
-            <div className="rounded-2xl border border-[#223530] bg-[#0f1715] p-4 text-center text-xs text-[#8ea59e]">
-              Waiting for the host to start the match...
-            </div>
-          )}
-        </div>
-      )}
+            {me.isHost ? (
+              <section className="mt-8">
+                <h2 className="border-b border-[#0D0D0D] pb-2 text-sm font-bold text-[#0D0D0D]">
+                  Match rules
+                </h2>
+                <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
+                  <label className="block">
+                    <span className="block text-xs text-[#737373]">
+                      Head start (min)
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={15}
+                      value={headStartMin}
+                      onChange={(e) => setHeadStartMin(Number(e.target.value))}
+                      className="font-mono-num mt-1 w-full border-b border-[#0D0D0D] bg-transparent py-1.5 text-lg font-bold text-[#0D0D0D] outline-none focus:border-[#E11D1D]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-xs text-[#737373]">
+                      Shrink every (min)
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={15}
+                      value={shrinkMin}
+                      onChange={(e) => setShrinkMin(Number(e.target.value))}
+                      className="font-mono-num mt-1 w-full border-b border-[#0D0D0D] bg-transparent py-1.5 text-lg font-bold text-[#0D0D0D] outline-none focus:border-[#E11D1D]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-xs text-[#737373]">
+                      Play zone (m)
+                    </span>
+                    <input
+                      type="number"
+                      min={80}
+                      max={1500}
+                      step={20}
+                      value={zoneRadius}
+                      onChange={(e) => setZoneRadius(Number(e.target.value))}
+                      className="font-mono-num mt-1 w-full border-b border-[#0D0D0D] bg-transparent py-1.5 text-lg font-bold text-[#0D0D0D] outline-none focus:border-[#E11D1D]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-xs text-[#737373]">
+                      Tag radius (m)
+                    </span>
+                    <input
+                      type="number"
+                      min={10}
+                      max={100}
+                      step={5}
+                      value={tagRadius}
+                      onChange={(e) => setTagRadius(Number(e.target.value))}
+                      className="font-mono-num mt-1 w-full border-b border-[#0D0D0D] bg-transparent py-1.5 text-lg font-bold text-[#0D0D0D] outline-none focus:border-[#E11D1D]"
+                    />
+                  </label>
+                </div>
 
-      {/* HEAD START & ACTIVE PHASES */}
-      {(room.phase === "HEAD_START" || room.phase === "ACTIVE") && (
-        <div className="space-y-4">
-          {/* Role Banner */}
-          <section
-            className={`rounded-3xl border p-5 text-center ${
-              me.role === "HUNTER"
-                ? "border-red-500/40 bg-red-500/10"
-                : "border-emerald-500/40 bg-emerald-500/10"
-            }`}
-          >
-            <p className="text-xs font-bold uppercase tracking-widest text-white/70">
-              {room.phase === "HEAD_START" ? "HEAD START" : "HUNT IN PROGRESS"}
-            </p>
-            <h2
-              className={`mt-1 text-3xl font-black ${
-                me.role === "HUNTER" ? "text-red-300" : "text-emerald-300"
-              }`}
-            >
-              {me.role === "HUNTER" ? "YOU ARE A HUNTER" : "YOU ARE HIDING"}
-            </h2>
-
-            {room.phase === "HEAD_START" ? (
-              <div className="mt-3">
-                <p className="font-mono text-4xl font-black text-white">
-                  {formatMMSS(headStartRemaining)}
-                </p>
-                <p className="mt-1 text-xs text-white/80">
-                  {me.role === "HUNTER"
-                    ? "Wait here until the countdown ends!"
-                    : "Run and hide before the timer hits zero!"}
-                </p>
-              </div>
+                <button
+                  onClick={handleStartGame}
+                  disabled={room.players.length < 2}
+                  className="mt-8 w-full bg-[#0D0D0D] py-4 text-sm font-semibold text-white transition-colors hover:bg-[#E11D1D] disabled:opacity-35"
+                >
+                  {room.players.length < 2
+                    ? "Waiting for another player"
+                    : "Start match"}
+                </button>
+              </section>
             ) : (
-              <p className="mt-2 text-xs text-white/80">
-                {me.role === "HUNTER"
-                  ? "Spot a hider, snap a live photo, and turn them into a Hunter!"
-                  : "Stay inside the safe zone and don't get snapped!"}
+              <p className="mt-8 border-t border-[#E5E5E5] pt-4 text-xs text-[#737373]">
+                Waiting for the host to start the match.
               </p>
             )}
+          </div>
+        </>
+      )}
+
+      {/* ACTIVE & HEAD START PHASES */}
+      {isInMatch && (
+        <div className="flex flex-1 flex-col px-6 pt-6">
+          {/* Minimal top bar */}
+          <header className="flex items-center justify-between text-xs opacity-80">
+            <span className="font-mono-num font-semibold">{room.code}</span>
+            <span className="font-mono-num">{gpsStatus}</span>
+          </header>
+
+          {/* Hero Role Statement */}
+          <section className="mt-8 border-b border-white/25 pb-7">
+            <p className="text-sm font-medium text-white/80">
+              {room.phase === "HEAD_START"
+                ? me.role === "HUNTER"
+                  ? "Hold position until the timer ends"
+                  : "Move now and find cover"
+                : me.role === "HUNTER"
+                ? "Spot a hider and snap a live photo"
+                : "Stay inside the zone"}
+            </p>
+            <div className="mt-2 flex items-baseline justify-between gap-4">
+              <h1 className="text-5xl leading-none font-bold tracking-[-0.04em] text-white">
+                {me.role === "HUNTER" ? "Hunter" : "Hider"}
+              </h1>
+              {room.phase === "HEAD_START" && (
+                <span className="font-mono-num text-4xl font-bold text-white">
+                  {formatMMSS(headStartRemaining)}
+                </span>
+              )}
+            </div>
           </section>
 
-          {/* Shrinking Play Zone Card */}
-          <section
-            className={`flex items-center justify-between rounded-2xl border p-4 ${
-              room.zoneShrinkingSoon || me.outOfBounds
-                ? "border-amber-400/50 bg-amber-500/10"
-                : "border-[#223530] bg-[#0f1715]"
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/30">
-                <Radar
-                  className={`h-5 w-5 ${
-                    room.zoneShrinkingSoon
-                      ? "animate-pulse text-amber-400"
-                      : "text-emerald-400"
-                  }`}
-                />
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white">
-                  Safe Zone: {room.currentZoneRadiusMeters}m radius
-                </p>
-                <p className="text-[11px] text-[#8ea59e]">
-                  {room.nextShrinkInSeconds > 0
-                    ? `Next shrink in ${formatMMSS(room.nextShrinkInSeconds)}`
-                    : "Minimum zone reached"}
-                </p>
-              </div>
-            </div>
-            {me.outOfBounds && (
-              <span className="flex items-center gap-1 rounded-full bg-red-500/20 px-2.5 py-1 text-[10px] font-bold text-red-300">
-                <ShieldAlert className="h-3.5 w-3.5" /> OUT
+          {/* Shrinking Play Zone Gauge */}
+          <section className="border-b border-white/20 py-5">
+            <div className="flex items-baseline justify-between">
+              <span className="text-xs text-white/75">Safe zone radius</span>
+              <span className="font-mono-num text-xl font-bold text-white">
+                {room.currentZoneRadiusMeters}m
               </span>
-            )}
+            </div>
+            <div className="mt-2.5 h-1.5 w-full bg-white/20">
+              <div
+                className={`h-full transition-all duration-500 ${
+                  isHiderScreen ? "bg-[#E11D1D]" : "bg-white"
+                }`}
+                style={{ width: `${zoneProgressPct}%` }}
+              />
+            </div>
+            <div className="mt-2 flex items-center justify-between text-xs text-white/80">
+              <span className="font-mono-num">
+                {room.nextShrinkInSeconds > 0
+                  ? `Shrinks in ${formatMMSS(room.nextShrinkInSeconds)}`
+                  : "Minimum zone active"}
+              </span>
+              {me.outOfBounds && (
+                <span className="bg-white px-2 py-0.5 text-[11px] font-bold text-[#E11D1D]">
+                  Outside zone
+                </span>
+              )}
+            </div>
           </section>
 
           {/* Hider Backup PIN */}
           {me.role === "HIDER" && (
-            <section className="flex items-center justify-between rounded-2xl border border-[#223530] bg-[#0f1715] px-4 py-3">
-              <div className="flex items-center gap-2 text-xs text-[#8ea59e]">
-                <KeyRound className="h-4 w-4 text-emerald-400" />
-                <span>Your Backup Tag PIN (if caught)</span>
+            <section className="flex items-center justify-between border-b border-white/20 py-5">
+              <div>
+                <p className="text-xs text-white/70">Backup catch PIN</p>
+                <p className="mt-0.5 text-xs text-white/50">
+                  Give this only if caught indoors
+                </p>
               </div>
-              <span className="font-mono text-lg font-black tracking-widest text-white">
+              <span className="font-mono-num text-2xl font-bold tracking-[0.2em] text-[#E11D1D]">
                 {me.backupPin}
               </span>
             </section>
           )}
 
-          {/* Pending Tag By Me */}
+          {/* Pending Tag Notice */}
           {room.pendingTagByMe && (
-            <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 p-3 text-center text-xs text-amber-200">
+            <div className="mt-5 border-l-2 border-white pl-3 text-xs text-white">
               Waiting for <strong>{room.pendingTagByMe.targetName}</strong> to
-              confirm your tag...
+              confirm your catch.
             </div>
           )}
 
-          {/* Scoreboard / Roster */}
-          <section className="rounded-3xl border border-[#223530] bg-[#0f1715] p-4">
-            <div className="mb-3 flex justify-between text-xs font-bold">
-              <span className="text-emerald-400">
-                {hiders.length} Hiding
+          {/* Hairline Roster */}
+          <section className="mt-6">
+            <div className="flex items-baseline justify-between border-b border-white/25 pb-2 text-xs font-semibold">
+              <span>
+                {hiders.length} hiding / {hunters.length} hunting
               </span>
-              <span className="text-red-400">{hunters.length} Hunting</span>
+              <span className="text-white/60">Live</span>
             </div>
-            <ul className="space-y-2">
+            <ul className="divide-y divide-white/15">
               {room.players.map((p) => (
                 <li
                   key={p.id}
-                  className="flex items-center justify-between rounded-xl border border-[#223530] bg-[#070b0a] px-3 py-2"
+                  className="flex items-center justify-between py-3 text-sm"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
                     <span
-                      className={`h-2.5 w-2.5 rounded-full ${
-                        p.role === "HUNTER" ? "bg-red-400" : "bg-emerald-400"
+                      className={`h-2 w-2 ${
+                        p.role === "HUNTER"
+                          ? isHunterScreen
+                            ? "bg-white"
+                            : "bg-[#E11D1D]"
+                          : "border border-white/70"
                       }`}
                     />
-                    <span className="text-sm font-medium text-white">
-                      {p.name}
-                    </span>
+                    <span className="font-medium text-white">{p.name}</span>
                     {p.outOfBounds && (
-                      <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
-                        OUT OF ZONE
+                      <span className="text-[11px] font-semibold text-white/80 underline">
+                        Out
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] text-[#8ea59e]">
-                    {p.hasLocation && (
-                      <MapPin className="h-3 w-3 text-emerald-400/70" />
-                    )}
-                    <span className="uppercase">{p.role}</span>
-                  </div>
+                  <span className="text-xs text-white/70">
+                    {p.role === "HUNTER" ? "Hunter" : "Hider"}
+                  </span>
                 </li>
               ))}
             </ul>
           </section>
 
-          {/* Hunter Floating Action Button */}
+          {/* Hunter Full-Width Shutter Bar */}
           {me.role === "HUNTER" && room.phase === "ACTIVE" && (
-            <div className="fixed right-0 bottom-0 left-0 mx-auto max-w-md bg-gradient-to-t from-[#070b0a] via-[#070b0a]/95 to-transparent px-4 pt-6 pb-5">
+            <div className="fixed right-0 bottom-0 left-0 mx-auto max-w-md bg-[#E11D1D] px-6 pt-3 pb-5">
               <button
                 onClick={() => {
                   setTargetId(hiders[0]?.id ?? "");
                   setShowTagModal(true);
                 }}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-red-500 py-4 text-base font-black text-white shadow-lg shadow-red-500/25 transition hover:bg-red-400"
+                className="flex w-full items-center justify-center gap-2.5 bg-[#0D0D0D] py-4 text-sm font-bold text-white transition-colors hover:bg-white hover:text-[#0D0D0D]"
               >
-                <Camera className="h-5 w-5" />
-                SNAP &amp; TAG
+                <Camera className="h-4 w-4" />
+                Snap photo to tag
               </button>
             </div>
           )}
@@ -721,120 +717,123 @@ export default function RoomPage() {
 
       {/* FINISHED PHASE */}
       {room.phase === "FINISHED" && (
-        <div className="space-y-4">
-          <section className="rounded-3xl border border-amber-400/40 bg-amber-500/10 p-6 text-center">
-            <Trophy className="mx-auto mb-2 h-10 w-10 text-amber-400" />
-            <h2 className="text-2xl font-black text-white">Game Over!</h2>
-            <p className="mt-1 text-sm text-amber-200">
-              All hiders were caught! Hunters win.
-            </p>
+        <>
+          <header className="bg-[#E11D1D] px-6 pt-10 pb-9 text-white">
+            <p className="text-xs text-white/80">Match complete</p>
+            <h1 className="mt-1 text-5xl leading-none font-bold tracking-[-0.04em]">
+              All caught.
+            </h1>
             {room.longestSurvivorName && (
-              <p className="mt-3 inline-block rounded-full bg-black/30 px-4 py-1 text-xs font-bold text-white">
-                Longest Survivor: {room.longestSurvivorName}
+              <p className="mt-4 text-sm text-white/95">
+                Longest survivor:{" "}
+                <strong className="font-bold">
+                  {room.longestSurvivorName}
+                </strong>
               </p>
             )}
-          </section>
+          </header>
 
-          {/* Photo Recap Gallery */}
-          {room.confirmedTags.length > 0 && (
-            <section className="rounded-3xl border border-[#223530] bg-[#0f1715] p-4">
-              <h3 className="mb-3 text-sm font-bold text-white">
-                Caught! Recap ({room.confirmedTags.length})
-              </h3>
-              <div className="space-y-3">
-                {room.confirmedTags.map((tag) => (
-                  <div
-                    key={tag.id}
-                    className="overflow-hidden rounded-2xl border border-[#223530] bg-[#070b0a]"
-                  >
-                    {tag.photoDataUrl && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={tag.photoDataUrl}
-                        alt={`${tag.hunterName} caught ${tag.targetName}`}
-                        className="max-h-60 w-full object-cover"
-                      />
-                    )}
-                    <div className="flex items-center justify-between px-3.5 py-2.5 text-xs">
-                      <span className="font-semibold text-white">
-                        {tag.hunterName} caught {tag.targetName}
-                      </span>
-                      <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                        {tag.method === "PIN"
-                          ? "PIN Verified"
-                          : tag.proximityVerified
-                          ? `GPS ~${tag.distanceMeters}m`
-                          : "Photo Verified"}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+          <div className="px-6 py-7">
+            {room.confirmedTags.length > 0 && (
+              <section>
+                <h2 className="border-b border-[#0D0D0D] pb-2 text-sm font-bold text-[#0D0D0D]">
+                  Catch log ({room.confirmedTags.length})
+                </h2>
+                <div className="mt-4 space-y-6">
+                  {room.confirmedTags.map((tag) => (
+                    <article
+                      key={tag.id}
+                      className="border-b border-[#E5E5E5] pb-5"
+                    >
+                      {tag.photoDataUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={tag.photoDataUrl}
+                          alt={`${tag.hunterName} caught ${tag.targetName}`}
+                          className="max-h-72 w-full object-cover"
+                        />
+                      )}
+                      <div className="mt-2.5 flex items-baseline justify-between text-xs">
+                        <span className="font-semibold text-[#0D0D0D]">
+                          {tag.hunterName} caught {tag.targetName}
+                        </span>
+                        <span className="font-mono-num text-[#E11D1D]">
+                          {tag.method === "PIN"
+                            ? "PIN"
+                            : tag.proximityVerified
+                            ? `~${tag.distanceMeters}m`
+                            : "Photo"}
+                        </span>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
 
-          {me.isHost && (
-            <button
-              onClick={handleStartGame}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3.5 text-sm font-bold text-[#070b0a] hover:bg-emerald-400"
-            >
-              <RefreshCw className="h-4 w-4" />
-              Play Again
-            </button>
-          )}
-        </div>
+            {me.isHost && (
+              <button
+                onClick={handleStartGame}
+                className="mt-6 w-full bg-[#0D0D0D] py-4 text-sm font-semibold text-white hover:bg-[#E11D1D]"
+              >
+                Play another round
+              </button>
+            )}
+          </div>
+        </>
       )}
 
-      {/* HUNTER SNAP & TAG MODAL */}
+      {/* HUNTER TAG SHEET */}
       {showTagModal && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-3 sm:items-center">
-          <div className="w-full max-w-md rounded-3xl border border-[#223530] bg-[#0f1715] p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-base font-black text-white">
-                Tag a Hider
-              </h3>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center">
+          <div className="w-full max-w-md bg-[#FFFFFF] p-6 text-[#0D0D0D]">
+            <div className="flex items-center justify-between border-b border-[#0D0D0D] pb-3">
+              <h3 className="text-base font-bold">Tag a hider</h3>
               <button
                 onClick={() => setShowTagModal(false)}
-                className="rounded-lg p-1 text-[#8ea59e] hover:text-white"
+                aria-label="Close"
+                className="p-1 text-[#737373] hover:text-[#0D0D0D]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="mb-4 grid grid-cols-2 rounded-xl border border-[#223530] bg-[#070b0a] p-1 text-xs font-bold">
+            <div className="mt-4 flex gap-6 border-b border-[#E5E5E5]">
               <button
                 type="button"
                 onClick={() => setTagMode("photo")}
-                className={`rounded-lg py-2 ${
-                  tagMode === "photo"
-                    ? "bg-red-500 text-white"
-                    : "text-[#8ea59e]"
+                className={`relative pb-2.5 text-xs font-semibold ${
+                  tagMode === "photo" ? "text-[#0D0D0D]" : "text-[#737373]"
                 }`}
               >
-                Live Photo + GPS
+                Live photo + GPS
+                {tagMode === "photo" && (
+                  <span className="absolute right-0 bottom-[-1px] left-0 h-[2px] bg-[#E11D1D]" />
+                )}
               </button>
               <button
                 type="button"
                 onClick={() => setTagMode("pin")}
-                className={`rounded-lg py-2 ${
-                  tagMode === "pin"
-                    ? "bg-emerald-500 text-[#070b0a]"
-                    : "text-[#8ea59e]"
+                className={`relative pb-2.5 text-xs font-semibold ${
+                  tagMode === "pin" ? "text-[#0D0D0D]" : "text-[#737373]"
                 }`}
               >
-                4-Digit PIN
+                4-digit PIN
+                {tagMode === "pin" && (
+                  <span className="absolute right-0 bottom-[-1px] left-0 h-[2px] bg-[#E11D1D]" />
+                )}
               </button>
             </div>
 
-            <form onSubmit={handleSubmitTag} className="space-y-4">
+            <form onSubmit={handleSubmitTag} className="mt-5 space-y-5">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#8ea59e]">
-                  Who did you catch?
+                <label className="block text-xs text-[#737373]">
+                  Caught player
                 </label>
                 <select
                   value={targetId}
                   onChange={(e) => setTargetId(e.target.value)}
-                  className="w-full rounded-xl border border-[#223530] bg-[#070b0a] px-3.5 py-3 text-sm text-white outline-none focus:border-emerald-400"
+                  className="mt-1 w-full border-b-2 border-[#0D0D0D] bg-transparent py-2.5 text-base font-semibold text-[#0D0D0D] outline-none focus:border-[#E11D1D]"
                 >
                   {hiders.map((h) => (
                     <option key={h.id} value={h.id}>
@@ -855,7 +854,7 @@ export default function RoomPage() {
                     className="hidden"
                   />
                   {photoDataUrl ? (
-                    <div className="relative overflow-hidden rounded-2xl border border-[#223530]">
+                    <div className="relative">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={photoDataUrl}
@@ -865,7 +864,7 @@ export default function RoomPage() {
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="absolute right-2 bottom-2 rounded-lg bg-black/75 px-3 py-1.5 text-xs font-bold text-white"
+                        className="absolute right-2 bottom-2 bg-[#0D0D0D] px-3 py-1.5 text-xs font-semibold text-white"
                       >
                         Retake
                       </button>
@@ -874,18 +873,18 @@ export default function RoomPage() {
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[#36544b] bg-[#070b0a] py-8 text-sm font-semibold text-[#8ea59e] hover:border-emerald-400 hover:text-white"
+                      className="flex w-full items-center justify-center gap-2 border-2 border-dashed border-[#0D0D0D] py-8 text-sm font-semibold text-[#0D0D0D] hover:border-[#E11D1D] hover:text-[#E11D1D]"
                     >
-                      <Camera className="h-7 w-7 text-red-400" />
-                      Open Live Camera
+                      <Camera className="h-5 w-5" />
+                      Open camera
                     </button>
                   )}
                 </div>
               ) : (
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#8ea59e]">
-                    Enter {hiders.find((h) => h.id === targetId)?.name ?? "Hider"}
-                    &apos;s 4-Digit PIN
+                  <label className="block text-xs text-[#737373]">
+                    {hiders.find((h) => h.id === targetId)?.name ?? "Hider"}
+                    &apos;s 4-digit PIN
                   </label>
                   <input
                     type="text"
@@ -896,7 +895,7 @@ export default function RoomPage() {
                     onChange={(e) =>
                       setBackupPin(e.target.value.replace(/\D/g, ""))
                     }
-                    className="w-full rounded-xl border border-[#223530] bg-[#070b0a] px-4 py-3 text-center font-mono text-2xl font-black tracking-[0.4em] text-white outline-none focus:border-emerald-400"
+                    className="font-mono-num mt-1 w-full border-b-2 border-[#0D0D0D] bg-transparent py-2.5 text-center text-3xl font-bold tracking-[0.35em] text-[#0D0D0D] outline-none focus:border-[#E11D1D]"
                   />
                 </div>
               )}
@@ -904,48 +903,49 @@ export default function RoomPage() {
               <button
                 type="submit"
                 disabled={submittingTag}
-                className="w-full rounded-xl bg-red-500 py-3.5 text-sm font-black text-white hover:bg-red-400 disabled:opacity-50"
+                className="w-full bg-[#E11D1D] py-4 text-sm font-bold text-white hover:bg-[#B51212] disabled:opacity-40"
               >
-                {submittingTag ? "Verifying..." : "Submit Tag"}
+                {submittingTag ? "Checking..." : "Send tag"}
               </button>
             </form>
           </div>
         </div>
       )}
 
-      {/* HIDER CONFIRM / DISPUTE MODAL */}
+      {/* HIDER CONFIRMATION SHEET */}
       {room.pendingTagForMe && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4">
-          <div className="w-full max-w-sm rounded-3xl border border-red-500/40 bg-[#0f1715] p-5 text-center">
-            <p className="text-xs font-bold uppercase tracking-widest text-red-400">
-              You Were Spotted!
-            </p>
-            <h3 className="mt-1 text-xl font-black text-white">
-              {room.pendingTagForMe.hunterName} tagged you!
-            </h3>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/85 sm:items-center">
+          <div className="w-full max-w-md bg-[#FFFFFF] p-6 text-[#0D0D0D]">
+            <div className="flex items-baseline justify-between border-b border-[#E11D1D] pb-3">
+              <h3 className="text-lg font-bold text-[#0D0D0D]">
+                {room.pendingTagForMe.hunterName} tagged you
+              </h3>
+              <span className="font-mono-num text-xs font-semibold text-[#E11D1D]">
+                {autoConfirmRemaining}s
+              </span>
+            </div>
+
             {room.pendingTagForMe.proximityVerified && (
-              <p className="mt-1 text-xs font-semibold text-emerald-300">
-                GPS Verified Nearby (~{room.pendingTagForMe.distanceMeters}m)
+              <p className="font-mono-num mt-2 text-xs text-[#737373]">
+                GPS verified (~{room.pendingTagForMe.distanceMeters}m)
               </p>
             )}
+
             {room.pendingTagForMe.photoDataUrl && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={room.pendingTagForMe.photoDataUrl}
-                alt="Tag proof"
-                className="mt-3 max-h-56 w-full rounded-2xl border border-[#223530] object-cover"
+                alt="Catch photo"
+                className="mt-3 max-h-60 w-full object-cover"
               />
             )}
-            <p className="mt-3 text-xs text-[#8ea59e]">
-              Auto-confirms in{" "}
-              <strong className="text-white">{autoConfirmRemaining}s</strong>
-            </p>
-            <div className="mt-4 grid grid-cols-2 gap-3">
+
+            <div className="mt-5 grid grid-cols-2 gap-3">
               <button
                 onClick={() =>
                   handleRespondToTag(room.pendingTagForMe!.id, "DISPUTE")
                 }
-                className="rounded-xl border border-[#223530] bg-[#070b0a] py-3 text-xs font-bold text-[#8ea59e] hover:text-white"
+                className="border border-[#0D0D0D] py-3.5 text-xs font-bold text-[#0D0D0D] hover:bg-[#F5F5F5]"
               >
                 Dispute
               </button>
@@ -953,9 +953,9 @@ export default function RoomPage() {
                 onClick={() =>
                   handleRespondToTag(room.pendingTagForMe!.id, "CONFIRM")
                 }
-                className="rounded-xl bg-red-500 py-3 text-xs font-bold text-white hover:bg-red-400"
+                className="bg-[#E11D1D] py-3.5 text-xs font-bold text-white hover:bg-[#B51212]"
               >
-                Confirm Caught
+                Confirm catch
               </button>
             </div>
           </div>

@@ -1,14 +1,29 @@
 import type { Metadata, Viewport } from "next";
+import { Space_Grotesk, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
 
+const spaceGrotesk = Space_Grotesk({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const ibmPlexMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-mono",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "TagoTagoay — Real-World Hide & Seek",
+  title: "TagoTagoay",
   description:
-    "Play real-world Infection Hide-and-Seek with friends right from your phone browser. Live camera tags, GPS proximity verification, and a shrinking play zone.",
+    "Real-world hide and seek in your browser. Create a room, hide, snap a photo to tag.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#070b0a",
+  themeColor: "#E11D1D",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -21,8 +36,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <body className="min-h-dvh antialiased selection:bg-emerald-500/30">
+    <html lang="en" className={`${spaceGrotesk.variable} ${ibmPlexMono.variable}`}>
+      <body className="min-h-dvh bg-[#FFFFFF] text-[#0D0D0D] antialiased selection:bg-[#E11D1D] selection:text-white">
         {children}
       </body>
     </html>
