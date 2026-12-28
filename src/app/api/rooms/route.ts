@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { room, player } = createRoom(hostName, body?.settings);
+    const { room, player } = await createRoom(hostName, body?.settings);
     return NextResponse.json({
       room: buildSnapshot(room, player.id),
       playerId: player.id,

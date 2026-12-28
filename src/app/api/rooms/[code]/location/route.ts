@@ -20,7 +20,7 @@ export async function POST(
       );
     }
 
-    const result = updatePlayerLocation(code, playerId, { lat, lon, accuracy });
+    const result = await updatePlayerLocation(code, playerId, { lat, lon, accuracy });
     if ("error" in result) {
       return NextResponse.json({ error: result.error }, { status: 400 });
     }

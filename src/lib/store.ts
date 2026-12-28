@@ -12,17 +12,104 @@ const globalForStore = globalThis as unknown as {
   __tagotagoayRooms?: Map<string, Room>;
 };
 
-const rooms = globalForStore.__tagotagoayRooms ?? new Map<string, Room>();
-globalForStore.__tagotagoayRooms = rooms;
+const memoryRooms = globalForStore.__tagotagoayRooms ?? new Map<string, Room>();
+globalForStore.__tagotagoayRooms = memoryRooms;
 
 const DEFAULT_SETTINGS: RoomSettings = {
-  headStartSeconds: 300, // 5 minutes
-  shrinkIntervalSeconds: 300, // shrinks every 5 minutes
+  headStartSeconds: 300,
+  shrinkIntervalSeconds: 300,
   initialZoneRadiusMeters: 300,
   minZoneRadiusMeters: 60,
   tagRadiusMeters: 25,
   autoConfirmSeconds: 20,
 };
+
+const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_PHOTO_DATA_URL_LEN = 700_000;
+
+function supabaseConfig(): { url: string; key: string } | null {
+  const url = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY?.trim();
+  if (!url || !key) return null;
+  return { url: url.replace(/\/+$/, ""), key };
+}
+
+async function loadRoomRaw(code: string): Promise<Room | undefined> {
+  const norm = normalizeCode(code);
+  const cfg = supabaseConfig();
+  if (!cfg) return memoryRooms.get(norm);
+
+  const res = await fetch(
+    `${cfg.url}/rest/v1/rooms?code=eq.${encodeURIComponent(norm)}&select=state`,
+    {
+      headers: {
+        apikey: cfg.key,
+        Authorization: `Bearer ${cfg.key}`,
+      },
+      cache: "no-store",
+    }
+  );
+  if (!res.ok) return undefined;
+  const rows = (await res.json()) as Array<{ state: Room }>;
+  return rows[0]?.state;
+}
+
+async function saveRoomRaw(room: Room): Promise<void> {
+  const cfg = supabaseConfig();
+  if (!cfg) {
+    memoryRooms.set(room.code, room);
+    return;
+  }
+
+  const res = await fetch(`${cfg.url}/rest/v1/rooms?on_conflict=code`, {
+    method: "POST",
+    headers: {
+      apikey: cfg.key,
+      Authorization: `Bearer ${cfg.key}`,
+      "Content-Type": "application/json",
+      Prefer: "resolution=merge-duplicates,return=minimal",
+    },
+    body: JSON.stringify({
+      code: room.code,
+      state: room,
+      updated_at: new Date().toISOString(),
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Supabase save failed (${res.status})`);
+  }
+}
+
+async function pruneOldRooms(now: number): Promise<void> {
+  const cfg = supabaseConfig();
+  if (!cfg) {
+    for (const [code, room] of memoryRooms.entries()) {
+      if (now - room.createdAt > ROOM_TTL_MS) {
+        memoryRooms.delete(code);
+      }
+    }
+    return;
+  }
+
+  const cutoff = new Date(now - ROOM_TTL_MS).toISOString();
+  await fetch(
+    `${cfg.url}/rest/v1/rooms?updated_at=lt.${encodeURIComponent(cutoff)}`,
+    {
+      method: "DELETE",
+      headers: {
+        apikey: cfg.key,
+        Authorization: `Bearer ${cfg.key}`,
+      },
+    }
+  ).catch(() => {});
+}
+
+function isValidImageDataUrl(url: string): boolean {
+  return (
+    url.length <= MAX_PHOTO_DATA_URL_LEN &&
+    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url)
+  );
+}
 
 function randomCode(length = 5): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -45,12 +132,15 @@ export function normalizeCode(code: string): string {
   return code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
-function pruneAutoConfirms(room: Room, now: number): void {
+function pruneAutoConfirms(room: Room, now: number): boolean {
+  let changed = false;
   for (const tag of room.tags) {
     if (tag.status === "PENDING" && now >= tag.expiresAt) {
       confirmTagInternal(room, tag, now);
+      changed = true;
     }
   }
+  return changed;
 }
 
 function confirmTagInternal(room: Room, tag: TagAttempt, now: number): void {
@@ -68,7 +158,6 @@ function confirmTagInternal(room: Room, tag: TagAttempt, now: number): void {
     room.finishedAt = now;
     room.winnerTeam = "HUNTERS";
 
-    // Longest survivor = hider with highest caughtAt
     const caughtPlayers = room.players
       .filter((p) => p.caughtAt)
       .sort((a, b) => (b.caughtAt ?? 0) - (a.caughtAt ?? 0));
@@ -78,54 +167,45 @@ function confirmTagInternal(room: Room, tag: TagAttempt, now: number): void {
   }
 }
 
-function refreshRoomClock(room: Room, now: number): void {
+function refreshRoomClock(room: Room, now: number): boolean {
+  let changed = false;
   if (room.phase === "HEAD_START" && room.huntStartsAt && now >= room.huntStartsAt) {
     room.phase = "ACTIVE";
+    changed = true;
   }
 
   if (room.phase === "ACTIVE" || room.phase === "HEAD_START") {
-    pruneAutoConfirms(room, now);
+    if (pruneAutoConfirms(room, now)) changed = true;
   }
 
   if (room.zoneCenter && room.phase === "ACTIVE") {
     const zone = computeZoneState(now, room.huntStartsAt, room.settings);
     for (const player of room.players) {
-      if (player.role === "HIDER" && player.lastLocation) {
-        const dist = haversineMeters(room.zoneCenter, player.lastLocation);
-        player.outOfBounds = dist > zone.currentZoneRadiusMeters + 15;
-      } else {
-        player.outOfBounds = false;
+      const nextOob =
+        player.role === "HIDER" && player.lastLocation
+          ? haversineMeters(room.zoneCenter, player.lastLocation) >
+            zone.currentZoneRadiusMeters + 15
+          : false;
+      if (player.outOfBounds !== nextOob) {
+        player.outOfBounds = nextOob;
+        changed = true;
       }
     }
   }
+  return changed;
 }
 
-const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
-const MAX_PHOTO_DATA_URL_LEN = 700_000;
-
-function isValidImageDataUrl(url: string): boolean {
-  return (
-    url.length <= MAX_PHOTO_DATA_URL_LEN &&
-    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url)
-  );
-}
-
-function pruneOldRooms(now: number): void {
-  for (const [code, room] of rooms.entries()) {
-    if (now - room.createdAt > ROOM_TTL_MS) {
-      rooms.delete(code);
-    }
-  }
-}
-
-export function createRoom(
+export async function createRoom(
   hostName: string,
   customSettings?: Partial<RoomSettings>
-): { room: Room; player: Player } {
+): Promise<{ room: Room; player: Player }> {
   const now = Date.now();
-  pruneOldRooms(now);
+  await pruneOldRooms(now);
+
   let code = randomCode(5);
-  while (rooms.has(code)) {
+  for (let i = 0; i < 6; i++) {
+    const existing = await loadRoomRaw(code);
+    if (!existing) break;
     code = randomCode(5);
   }
 
@@ -134,7 +214,7 @@ export function createRoom(
     name: hostName.trim().slice(0, 20) || "Host",
     role: "HIDER",
     isHost: true,
-    joinedAt: Date.now(),
+    joinedAt: now,
     backupPin: randomPin(),
     outOfBounds: false,
   };
@@ -147,29 +227,32 @@ export function createRoom(
   const room: Room = {
     code,
     phase: "LOBBY",
-    createdAt: Date.now(),
+    createdAt: now,
     settings,
     players: [player],
     tags: [],
   };
 
-  rooms.set(code, room);
+  await saveRoomRaw(room);
   return { room, player };
 }
 
-export function getRoom(code: string): Room | undefined {
-  const room = rooms.get(normalizeCode(code));
+export async function getRoom(code: string): Promise<Room | undefined> {
+  const room = await loadRoomRaw(code);
   if (room) {
-    refreshRoomClock(room, Date.now());
+    const changed = refreshRoomClock(room, Date.now());
+    if (changed) {
+      await saveRoomRaw(room);
+    }
   }
   return room;
 }
 
-export function joinRoom(
+export async function joinRoom(
   code: string,
   playerName: string
-): { room: Room; player: Player } | { error: string } {
-  const room = getRoom(code);
+): Promise<{ room: Room; player: Player } | { error: string }> {
+  const room = await getRoom(code);
   if (!room) {
     return { error: "Room not found. Double-check the code." };
   }
@@ -188,16 +271,17 @@ export function joinRoom(
   };
 
   room.players.push(player);
+  await saveRoomRaw(room);
   return { room, player };
 }
 
-export function startGame(
+export async function startGame(
   code: string,
   requesterId: string,
   settingsOverride?: Partial<RoomSettings>,
   hostLocation?: { lat: number; lon: number }
-): { room: Room } | { error: string } {
-  const room = getRoom(code);
+): Promise<{ room: Room } | { error: string }> {
+  const room = await getRoom(code);
   if (!room) return { error: "Room not found." };
 
   const requester = room.players.find((p) => p.id === requesterId);
@@ -255,7 +339,6 @@ export function startGame(
     room.zoneCenter = { lat: hostLocation.lat, lon: hostLocation.lon };
   }
 
-  // Pick 1 random Hunter ("It")
   const hunterIndex = Math.floor(Math.random() * room.players.length);
   room.players.forEach((p, idx) => {
     p.role = idx === hunterIndex ? "HUNTER" : "HIDER";
@@ -265,15 +348,16 @@ export function startGame(
     p.backupPin = randomPin();
   });
 
+  await saveRoomRaw(room);
   return { room };
 }
 
-export function updatePlayerLocation(
+export async function updatePlayerLocation(
   code: string,
   playerId: string,
   location: Omit<GeoPoint, "updatedAt">
-): { ok: true } | { error: string } {
-  const room = getRoom(code);
+): Promise<{ ok: true } | { error: string }> {
+  const room = await getRoom(code);
   if (!room) return { error: "Room not found." };
   const player = room.players.find((p) => p.id === playerId);
   if (!player) return { error: "Player not found." };
@@ -290,18 +374,19 @@ export function updatePlayerLocation(
   }
 
   refreshRoomClock(room, Date.now());
+  await saveRoomRaw(room);
   return { ok: true };
 }
 
-export function submitTag(params: {
+export async function submitTag(params: {
   code: string;
   hunterId: string;
   targetId: string;
   photoDataUrl: string;
   hunterLocation?: { lat: number; lon: number; accuracy: number };
   backupPin?: string;
-}): { tag: TagAttempt; message: string } | { error: string } {
-  const room = getRoom(params.code);
+}): Promise<{ tag: TagAttempt; room: Room; message: string } | { error: string }> {
+  const room = await getRoom(params.code);
   if (!room) return { error: "Room not found." };
   if (room.phase !== "ACTIVE") {
     return { error: "Hunting hasn't started yet! Wait for the head-start timer." };
@@ -326,7 +411,6 @@ export function submitTag(params: {
     };
   }
 
-  // Backup PIN instant verification
   if (params.backupPin && params.backupPin.trim() === target.backupPin) {
     const tag: TagAttempt = {
       id: randomId(),
@@ -343,14 +427,14 @@ export function submitTag(params: {
     };
     room.tags.push(tag);
     confirmTagInternal(room, tag, now);
-    return { tag, message: `PIN matched! ${target.name} joined the Hunters.` };
+    await saveRoomRaw(room);
+    return { tag, room, message: `PIN matched! ${target.name} joined the Hunters.` };
   }
 
   if (params.backupPin && params.backupPin.trim() !== target.backupPin) {
     return { error: "Wrong 4-digit PIN. Try again or use Snap & Tag." };
   }
 
-  // Photo + GPS proximity check
   if (!params.photoDataUrl) {
     return { error: "Live camera photo is required to tag." };
   }
@@ -365,7 +449,6 @@ export function submitTag(params: {
     now
   );
 
-  // Block clearly out-of-range tags when both GPS readings exist
   if (prox.distanceMeters !== undefined && !prox.verified) {
     return {
       error: `Proximity check failed: ${prox.reason}. Move closer or enter their 4-digit PIN.`,
@@ -395,21 +478,23 @@ export function submitTag(params: {
   };
 
   room.tags.push(tag);
+  await saveRoomRaw(room);
   return {
     tag,
+    room,
     message: prox.verified
       ? `Tag sent (${prox.reason})! Waiting for ${target.name} to confirm.`
       : `Tag sent! Waiting for ${target.name} to confirm.`,
   };
 }
 
-export function respondToTag(
+export async function respondToTag(
   code: string,
   tagId: string,
   playerId: string,
   decision: "CONFIRM" | "DISPUTE"
-): { room: Room } | { error: string } {
-  const room = getRoom(code);
+): Promise<{ room: Room } | { error: string }> {
+  const room = await getRoom(code);
   if (!room) return { error: "Room not found." };
 
   const tag = room.tags.find((t) => t.id === tagId);
@@ -426,6 +511,7 @@ export function respondToTag(
     tag.status = "DISPUTED";
   }
 
+  await saveRoomRaw(room);
   return { room };
 }
 

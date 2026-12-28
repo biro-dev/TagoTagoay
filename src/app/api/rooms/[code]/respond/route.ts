@@ -13,7 +13,7 @@ export async function POST(
     const playerId = String(body?.playerId ?? "");
     const decision = body?.decision === "DISPUTE" ? "DISPUTE" : "CONFIRM";
 
-    const result = respondToTag(code, tagId, playerId, decision);
+    const result = await respondToTag(code, tagId, playerId, decision);
     if ("error" in result) {
       return NextResponse.json({ error: result.error }, { status: 400 });
     }

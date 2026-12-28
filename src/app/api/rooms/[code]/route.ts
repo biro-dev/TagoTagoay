@@ -8,7 +8,7 @@ export async function GET(
   const { code } = await context.params;
   const playerId = req.nextUrl.searchParams.get("playerId");
 
-  const room = getRoom(code);
+  const room = await getRoom(code);
   if (!room) {
     return NextResponse.json(
       { error: "Room not found." },

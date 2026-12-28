@@ -24,7 +24,7 @@ export async function POST(
           }
         : undefined;
 
-    const result = submitTag({
+    const result = await submitTag({
       code,
       hunterId,
       targetId,
@@ -37,11 +37,10 @@ export async function POST(
       return NextResponse.json({ error: result.error }, { status: 400 });
     }
 
-    const room = getRoom(code);
     return NextResponse.json({
       message: result.message,
       tag: result.tag,
-      room: room ? buildSnapshot(room, hunterId) : undefined,
+      room: buildSnapshot(result.room, hunterId),
     });
   } catch {
     return NextResponse.json(
